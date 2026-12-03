@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "task-bridge": {
+      "command": "node",
+      "args": [
+        "REPLACE_WITH_ABSOLUTE_PATH_TO_src/server.mjs"
+      ],
+      "env": {
+        "BRIDGE_EXECUTOR": "mock"
+      },
+      "timeoutSeconds": 150
+    }
+  }
+}
