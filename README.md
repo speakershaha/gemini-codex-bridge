@@ -2,15 +2,18 @@ English | [简体中文](README_CN.md)
 
 # Gemini Codex Bridge
 
+[![CI](https://github.com/speakershaha/gemini-codex-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/speakershaha/gemini-codex-bridge/actions/workflows/ci.yml)
+
 Gemini plans and reviews. Codex carries out the assigned work. Gemini then explains what changed, what it verified, and what still needs a decision.
 
-Version 2.0 documents two ways to run that workflow. Start with native delegation in T3 Code when both providers are available there. The original v0.1 standalone MCP bridge remains available for a local SQLite task ledger and an offline mock demo.
+v2.0.1 supports two ways to run that workflow. Start with native delegation in T3 Code when both providers are available there. The standalone MCP bridge provides a local SQLite task ledger and an offline mock demo.
 
 ![Architecture](docs/images/architecture.svg)
 
 | | Mode 1: T3 Code Native (recommended) | Mode 2: Standalone MCP Bridge |
 | --- | --- | --- |
 | How it runs | Gemini delegates directly to a Codex child with `delegate_task`. | Gemini calls a local MCP server, which uses the Codex SDK or a mock executor. |
+| Scope | This repository ships zero-code workflow rules and checklists. File edits and command runs use T3 Code's native delegation. | Single-step, read-only text tasks on supplied material (`sandboxMode: 'read-only'`, `shell_tool: false`) for safety and quota control. |
 | What to install | T3 Code and signed-in Gemini and Codex providers. | Node.js 24+ and the bridge dependencies. A Codex login is needed for real execution. |
 | What to verify | Parent and child trace, exact files and checks, and the final review. | SQLite task record, execution receipt, and stored review. |
 | Start here | [Native setup and smoke test](t3-code/README.md) | [Standalone installation and configuration](SETUP.md) |
@@ -20,7 +23,7 @@ Version 2.0 documents two ways to run that workflow. Start with native delegatio
 1. **Difficulty-based routing.** The Gemini template uses the models reported by T3 Code, picks an effort level for the job, and defaults to Standard speed within the agreed budget.
 2. **A summary you can act on.** Gemini turns the Codex receipt into a short verdict, key changes, verification steps, and any decisions still open. Exact paths and test outcomes stay in the summary.
 3. **Research skills with explicit boundaries.** Screen sources first, then draft and audit against the approved evidence. The [academic workflow](t3-code/ACADEMIC_WORKFLOW.md) and [review checklist](t3-code/REVIEW_CHECKLIST.md) ship as documentation. Third-party skills and tools are optional upstream installs.
-4. **The original MCP core.** SQLite stores tasks and receipts, deduplication prevents repeat execution, and a deterministic mock runs the paper-card demo. All six bridge tests pass.
+4. **The standalone MCP bridge.** SQLite stores tasks and receipts, and deduplication prevents repeat execution. The 10-test suite covers the bridge offline. The SDK adapter in `src/sdk.mjs` uses pinned `@openai/codex-sdk@0.173.0` and adjusts CLI flags in memory, with an offline recorder test covering the effective arguments.
 
 ## Three-minute quick start
 
@@ -38,9 +41,9 @@ From the repository root with Node.js 24 or newer:
 npm ci && npm test && npm run demo
 ```
 
-The demo runs the MCP flow with a mock executor. Expect `status: reviewed`, 30 cards total, a mean of 10, and zero model tokens. See the [setup guide](SETUP.md) for Antigravity configuration and real Codex execution.
+The demo runs a structured read-only code-review fixture through MCP. Expect `executor: mock`, `status: reviewed`, three findings (one medium and two low), and zero model tokens. See the [setup guide](SETUP.md) for Antigravity configuration and real Codex execution.
 
-## Screenshots
+## Mode 1 T3 Code smoke test
 
 ![A delegated Codex child thread returns the paper-card table and calculations in T3 Code](docs/images/01-t3-delegation.png)
 
@@ -49,10 +52,6 @@ The demo runs the MCP flow with a mock executor. Expect `status: reviewed`, 30 c
 ![Gemini summarizes its independent verification of the paper-card results](docs/images/02-human-summary.png)
 
 *Gemini summarizes its independent verification of the paper-card results*
-
-![All six standalone MCP bridge tests pass](docs/images/03-npm-test.png)
-
-*All six standalone MCP bridge tests pass*
 
 ## Safety, quotas and permissions
 

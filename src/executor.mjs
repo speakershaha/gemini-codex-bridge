@@ -54,7 +54,7 @@ export async function catalog(signal) {
   const send = (method, id, params) => child.stdin.write(JSON.stringify({ method, id, params }) + '\n');
   try {
     signal?.throwIfAborted();
-    send('initialize', 1, { clientInfo: { name: 'task_bridge', version: '0.1' }, capabilities: {} });
+    send('initialize', 1, { clientInfo: { name: 'task_bridge', version: '2.0.1' }, capabilities: {} });
     for await (const line of lines) {
       const msg = JSON.parse(line);
       if (msg.error) throw Error('ACCOUNT_OR_MODEL_LOOKUP_FAILED');
@@ -101,7 +101,16 @@ export function sdkSettings(directory, selection) {
 }
 
 export const mockModels = [{ model: 'mock', default: true, defaultEffort: 'low', efforts: ['low', 'medium'] }];
-export const mockAnswer = { batches: [7, 11, 12], total: 30, average: 10 };
+export const mockAnswer = {
+  target: 'src/tasks.mjs#run',
+  verdict: 'changes_requested',
+  findings: [
+    { id: 'F1', severity: 'medium', category: 'resource-leak', summary: 'Temporary job directory is created without cleanup in finally.' },
+    { id: 'F2', severity: 'low', category: 'lifecycle', summary: 'SQLite database handle is not explicitly closed on server shutdown.' },
+    { id: 'F3', severity: 'low', category: 'recovery', summary: 'PID-only liveness checks can misclassify stale locks on PID reuse.' }
+  ],
+  summary: { total: 3, by_severity: { high: 0, medium: 1, low: 2 } }
+};
 export async function execute({ mode, request, selection, directory, signal }) {
   if (mode === 'mock') {
     await wait(200, undefined, { signal });

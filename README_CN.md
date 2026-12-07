@@ -2,15 +2,18 @@
 
 # Gemini Codex Bridge
 
+[![CI](https://github.com/speakershaha/gemini-codex-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/speakershaha/gemini-codex-bridge/actions/workflows/ci.yml)
+
 把任务交给 Gemini，由它先明确交付物和验收标准，再让 Codex 执行。Codex 交回结果和回执后，Gemini 逐项核对，用好懂的话说明改了什么、怎么验证、还有什么要你决定。
 
-v2.0 提供两种协作方式。有 T3 Code 和已登录的 Gemini、Codex 时，推荐用原生委派。原 v0.1.0 独立 MCP 桥接服务继续可用，保留本地 SQLite 任务账本、任务去重和离线模拟演示，现有六组测试全部通过。
+v2.0.1 提供两种协作方式。有 T3 Code 和已登录的 Gemini、Codex 时，推荐用原生委派。独立 MCP 桥接服务提供本地 SQLite 任务账本、任务去重、离线模拟演示和 10 项自动测试。
 
 ![Architecture](docs/images/architecture.svg)
 
 | | 模式一：T3 Code 原生委派（推荐） | 模式二：独立 MCP 桥接 |
 | --- | --- | --- |
 | 怎么执行 | Gemini 通过 `delegate_task` 把任务交给 Codex 子线程。 | Gemini 调用本地 MCP 服务，由 Codex SDK 或模拟执行器执行。 |
+| 能做什么 | 本仓库提供零代码工作流规则和检查清单。编辑文件和执行命令由 T3 Code 原生委派完成。 | 为控制权限与额度，服务只处理基于所提供材料的单步只读文本任务（`sandboxMode: 'read-only'`、`shell_tool: false`）。 |
 | 需要什么 | T3 Code，以及已登录的 Gemini 和 Codex。 | Node.js 24+ 与仓库依赖，真实执行还需登录 Codex。 |
 | 怎么验收 | 看主、子线程记录、具体文件和实际测试，再读 Gemini 的验收结论。 | 查 SQLite 任务记录、执行回执和保存的审核意见。 |
 | 从哪里开始 | [原生配置和烟雾测试](t3-code/README.md) | [独立服务安装与配置](SETUP.md) |
@@ -31,15 +34,15 @@ v2.0 提供两种协作方式。有 T3 Code 和已登录的 Gemini、Codex 时�
 npm ci && npm test && npm run demo
 ```
 
-模拟演示会走完建单、改参、执行、审核和查询。预期输出 `executor: mock`、`status: reviewed`，纸卡总数 30、平均数 10，模型 tokens 为 0。接入 Antigravity 或切换到真实 Codex 前，参照[安装与运行](SETUP.md)检查配置和登录方式。
+模拟演示会走完建单、改参、执行、审核和查询。它使用固定的结构化只读代码审查样例，预期输出 `executor: mock`、`status: reviewed`、3 条发现（1 条中等、2 条低严重程度），模型 tokens 为 0。接入 Antigravity 或切换到真实 Codex 前，参照[安装与运行](SETUP.md)检查配置和登录方式。
 
 ## 试一道能当场验算的题
 
-以下数据完全虚构。在 T3 Code 原生模式下直接发给 Gemini。在独立 MCP 模式下，先配置 `task-bridge`，再请它用该工具建单、执行和审核。
+以下数据完全虚构。请在 T3 Code 原生模式下把任务直接发给 Gemini。
 
 > 三批纸卡分别有 7、11、12 张。请交给 Codex 整理成三行表，并在表后写出总数、平均数和算式。你负责逐行核对数据并独立验算。自动选可用模型，标准速度，最多调用 Codex 一次，不返工，不写文件。完成后给我表格、执行回执和审核结论。
 
-预期总数 **7 + 11 + 12 = 30 张**，平均每批 **30 ÷ 3 = 10 张**。把结果副本里的平均数改成 9，再用输入重算，检查验收能否抓出错误。看 Codex 子线程的完成记录或 MCP 执行回执来确认是否执行过。MCP 任务编号只说明已登记。模拟回执仅用于验证固定纸卡任务。
+预期总数 **7 + 11 + 12 = 30 张**，平均每批 **30 ÷ 3 = 10 张**。把结果副本里的平均数改成 9，再用输入重算，检查验收能否抓出错误。查看 Codex 子线程的完成记录和 Gemini 的验收结论。
 
 ## 平时怎么派工
 
@@ -66,12 +69,12 @@ npm ci && npm test && npm run demo
 | --- | --- |
 | Gemini（Antigravity） | 理解需求、预览计划、派工、验收。只有主线程发起下一步。 |
 | [MCP 服务](src/server.mjs)和 [SQLite 任务管理](src/tasks.mjs) | 提供 `models`、`plan`、`amend`、`run`、`status`、`cancel` 和 `review`。保存原始任务、最终设置、预算、状态、回执和审核意见。同一任务重复提交时读取已有结果。 |
-| [执行器](src/executor.mjs)和 [Codex SDK 适配](src/sdk.mjs) | 核验登录，按实际可用型号和强度执行一次，报告可取得的用量。模拟模式返回固定样例。 |
+| [执行器](src/executor.mjs)和 [Codex SDK 适配](src/sdk.mjs) | 核验登录，按实际可用型号和强度执行一次，报告可取得的用量。适配层锁定 `@openai/codex-sdk@0.173.0`，在内存中调整 CLI 参数，由离线记录器测试核验。模拟模式返回固定的代码审查样例。 |
 | 验收与交接 | 用公式、断言和测试核对可计算的结果。Gemini 结合源材料记录意见，把获准保存的成果写入指定位置。 |
 
 先用模拟模式核对去重、回执、取消、超时和任务状态，再用虚构小任务试真实 Codex。保留原始业务请求和最终执行参数，便于复查实际用了什么设置。现有账号和 SDK 验证范围见[安装指南](SETUP.md)。
 
-## 实拍截图
+## 模式一 T3 Code 烟雾测试截图
 
 ![T3 Code 中受委派的 Codex 子线程返回纸卡表格和计算结果](docs/images/01-t3-delegation.png)
 
@@ -80,10 +83,6 @@ npm ci && npm test && npm run demo
 ![Gemini 独立验算纸卡结果并给出摘要](docs/images/02-human-summary.png)
 
 *Gemini 独立验算纸卡结果并给出摘要*
-
-![独立 MCP 桥接的六项测试全部通过](docs/images/03-npm-test.png)
-
-*独立 MCP 桥接的六项测试全部通过*
 
 ## 额度、材料和权限
 

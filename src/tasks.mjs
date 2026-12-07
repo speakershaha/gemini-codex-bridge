@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { catalog, execute, mockModels, select } from './executor.mjs';
@@ -24,6 +24,10 @@ export class Tasks {
     `);
   }
 
+  close() {
+    if (this.db.isOpen) this.db.close();
+  }
+
   get(id) {
     const row = this.db.prepare('SELECT * FROM tasks WHERE id=? AND mode=?').get(id, this.mode);
     if (!row) throw Error('TASK_NOT_FOUND');
@@ -31,11 +35,15 @@ export class Tasks {
   }
 
   recover() {
-    const stuck = this.db.prepare("SELECT id,pid FROM tasks WHERE status='running'").get();
+    const stuck = this.db.prepare("SELECT id,pid,started FROM tasks WHERE status='running'").get();
     if (!stuck) return;
+    let dead = false;
     try { process.kill(stuck.pid, 0); } catch (e) {
-      if (e.code === 'ESRCH') this.db.prepare("UPDATE tasks SET status='interrupted', finished=? WHERE id=? AND pid=? AND status='running'").run(Date.now(), stuck.id, stuck.pid);
+      dead = e.code === 'ESRCH';
     }
+    const now = Date.now();
+    if (dead || (Number.isFinite(stuck.started) && now - stuck.started > this.timeout + 30000))
+      this.db.prepare("UPDATE tasks SET status='interrupted', finished=? WHERE id=? AND pid=? AND status='running'").run(now, stuck.id, stuck.pid);
   }
 
   models(signal) { return this.mode === 'mock' ? mockModels : catalog(signal); }
@@ -99,17 +107,23 @@ export class Tasks {
     const poll = setInterval(() => { if (this.get(id).cancel_requested) cancel(); }, 50);
     signal?.addEventListener('abort', cancel, { once: true });
     if (signal?.aborted) cancel();
+    let jobDir;
     try {
-      const directory = mkdtempSync(join(this.directory, 'job-'));
-      const result = await this.executor({ ...job, directory, signal: stop.signal });
+      jobDir = mkdtempSync(join(this.directory, 'job-'));
+      const result = await this.executor({ ...job, directory: jobDir, signal: stop.signal });
       if (this.get(id).cancel_requested) cancel();
       stop.signal.throwIfAborted();
-      this.db.prepare("UPDATE tasks SET status=CASE WHEN cancel_requested=1 THEN 'cancelled' ELSE 'awaiting_review' END, receipt=?,output=?,usage=?,finished=? WHERE id=?")
+      this.db.prepare("UPDATE tasks SET status=CASE WHEN cancel_requested=1 THEN 'cancelled' ELSE 'awaiting_review' END, receipt=?,output=?,usage=?,finished=? WHERE id=? AND status='running'")
         .run(randomUUID(), result.output, JSON.stringify(result.usage ?? null), Date.now(), id);
     } catch (e) {
       const status = stop.signal.aborted ? stop.signal.reason.message : 'failed';
-      this.db.prepare('UPDATE tasks SET status=?,error=?,finished=? WHERE id=?').run(status, String(e.message).slice(0,400), Date.now(), id);
-    } finally { clearInterval(poll); clearTimeout(timer); signal?.removeEventListener('abort', cancel); }
+      this.db.prepare("UPDATE tasks SET status=?,error=?,finished=? WHERE id=? AND status='running'").run(status, String(e.message).slice(0,400), Date.now(), id);
+    } finally {
+      clearInterval(poll);
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+      if (jobDir) rmSync(jobDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    }
     return this.get(id);
   }
 }
